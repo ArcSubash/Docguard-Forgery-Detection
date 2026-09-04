@@ -1,0 +1,87 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    @apply font-sans text-gray-900 bg-gray-50 antialiased;
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  /* Buttons */
+  .btn-primary {
+    @apply inline-flex items-center gap-2 px-5 py-2.5 bg-brand-600 text-white font-semibold rounded-lg
+           hover:bg-brand-700 active:bg-brand-800 transition-colors duration-150
+           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-700 font-semibold rounded-lg
+           border border-gray-300 hover:bg-gray-50 active:bg-gray-100 transition-colors duration-150
+           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2;
+  }
+  .btn-danger {
+    @apply inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white font-medium rounded-lg
+           hover:bg-red-700 transition-colors duration-150;
+  }
+
+  /* Cards */
+  .card {
+    @apply bg-white rounded-xl border border-gray-200 shadow-sm;
+  }
+  .card-hover {
+    @apply card hover:shadow-md transition-shadow duration-200;
+  }
+
+  /* Form elements */
+  .form-label {
+    @apply block text-sm font-medium text-gray-700 mb-1.5;
+  }
+  .form-input {
+    @apply w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-gray-900 text-sm
+           placeholder-gray-400 bg-white
+           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500
+           transition-colors duration-150;
+  }
+  .form-error {
+    @apply mt-1.5 text-sm text-red-600 flex items-center gap-1;
+  }
+
+  /* Status badges */
+  .badge-verified {
+    @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold
+           bg-verified-50 text-verified-700 border border-verified-500/30;
+  }
+  .badge-suspicious {
+    @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold
+           bg-suspicious-50 text-suspicious-700 border border-suspicious-500/30;
+  }
+  .badge-forgery {
+    @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold
+           bg-forgery-50 text-forgery-700 border border-forgery-500/30;
+  }
+  .badge-unverified {
+    @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold
+           bg-gray-100 text-gray-600 border border-gray-200;
+  }
+
+  /* Section headings */
+  .section-title {
+    @apply text-base font-semibold text-gray-900 mb-4;
+  }
+
+  /* Code / mono text */
+  .mono {
+    @apply font-mono text-sm;
+  }
+
+  /* Dividers */
+  .divider {
+    @apply border-t border-gray-100 my-4;
+  }
+}
