@@ -8,28 +8,55 @@ import re
 import os
 import logging
 import unicodedata
-from typing import Optional
+from typing import Any, Optional
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# Configure tesseract path if specified in env
-TESSERACT_CMD = os.getenv("TESSERACT_CMD")
+import shutil
+
+# Common candidate locations for Tesseract OCR on Windows
+CANDIDATE_TESSERACT_PATHS = [
+    r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+    r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+    os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe"),
+    os.path.expandvars(r"%PROGRAMFILES%\Tesseract-OCR\tesseract.exe"),
+]
 
 
 def get_tesseract():
-    """Get configured pytesseract."""
+    """Get configured pytesseract with auto-detected executable path."""
     import pytesseract
-    if TESSERACT_CMD:
-        pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
+    
+    # 1. Check environment variable (read dynamically at call time)
+    env_cmd = os.getenv("TESSERACT_CMD")
+    if env_cmd and os.path.isfile(env_cmd):
+        pytesseract.pytesseract.tesseract_cmd = env_cmd
+        return pytesseract
+
+    # 2. Check if tesseract is on PATH
+    which_cmd = shutil.which("tesseract")
+    if which_cmd:
+        pytesseract.pytesseract.tesseract_cmd = which_cmd
+        return pytesseract
+
+    # 3. Check common installation paths on Windows
+    for candidate in CANDIDATE_TESSERACT_PATHS:
+        if candidate and os.path.isfile(candidate):
+            pytesseract.pytesseract.tesseract_cmd = candidate
+            return pytesseract
+
+    if env_cmd:
+        pytesseract.pytesseract.tesseract_cmd = env_cmd
+
     return pytesseract
 
 
-def extract_text_from_image(image: np.ndarray) -> dict:
+def extract_text_from_image(image: np.ndarray) -> dict[str, Any]:
     """
     Run OCR on an image and return raw text plus structured fields.
     """
-    result = {
+    result: dict[str, Any] = {
         "success": False,
         "rawText": None,
         "lines": [],
@@ -93,9 +120,10 @@ def extract_text_from_image(image: np.ndarray) -> dict:
 
         if not lines:
             # Fallback: simple string extraction
-            raw = pytesseract.image_to_string(pil_image, config='--psm 6')
-            if raw.strip():
-                for line in raw.strip().split('\n'):
+            raw_out = pytesseract.image_to_string(pil_image, config='--psm 6')
+            raw_str = str(raw_out) if raw_out is not None else ""
+            if raw_str.strip():
+                for line in raw_str.strip().split('\n'):
                     line = line.strip()
                     if line:
                         lines.append({"text": line, "confidence": 0.5})
@@ -129,45 +157,71 @@ def extract_text_from_image(image: np.ndarray) -> dict:
 # ── Field Extraction Rules ────────────────────────────────────────────────────
 
 NAME_LABELS = re.compile(
-    r'\b(name|candidate\s+name|awarded\s+to|recipient|this\s+certifies\s+that|presented\s+to|conferred\s+upon)\b',
+    r'\b(this\s+certificate\s+is\s+awarded\s+to|awarded\s+to|presented\s+to|conferred\s+upon|this\s+certifies\s+that|candidate\s+name|recipient\s+name|recipient|name)\b',
     re.IGNORECASE
 )
 
 ID_LABELS = re.compile(
-    r'\b(certificate\s+(id|no|number)|credential\s+(id|number)|cert\.?\s*(id|no)|verification\s+id)\b',
+    r'\b(cert(?:ificate)?\s*(?:id|no|number|code)|credential\s*(?:id|number)|verification\s*id|recognition\s*id)\b',
     re.IGNORECASE
 )
 
 COURSE_LABELS = re.compile(
-    r'\b(course|program|certification|training|has\s+completed|successfully\s+completed|completion\s+of)\b',
+    r'\b(for\s+successfully\s+completing|successfully\s+completed|completed\s+the\s+course|completion\s+of|course\s+titled|training\s+in|program\s+in|course)\b',
     re.IGNORECASE
 )
 
 DATE_LABELS = re.compile(
-    r'\b(date|issued?|completed?|valid|expires?|awarded)\b',
+    r'\b(issue\s+date|completion\s+date|date\s+of\s+issue|awarded\s+date|date|issued?|completed?|awarded)\b',
     re.IGNORECASE
 )
 
 INSTITUTION_LABELS = re.compile(
-    r'\b(issued?\s+by|from|provided\s+by|certifies|authorized\s+by)\b',
+    r'\b(offered\s+by|issued\s+by|authorized\s+by|provided\s+by|certified\s+by|awarded\s+by)\b',
     re.IGNORECASE
 )
 
 DATE_PATTERN = re.compile(
-    r'\b(\d{1,2}[\s/\-\.]\w{2,9}[\s/\-\.]\d{2,4}|\w{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}[\-/]\d{1,2}[\-/]\d{1,2})\b'
+    r'\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{1,2}[/\-\.]\d{1,2}[/\-\.]\d{2,4}|\d{4}[/\-\.]\d{1,2}[/\-\.]\d{1,2})\b',
+    re.IGNORECASE
+)
+
+UUID_PATTERN = re.compile(
+    r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b'
 )
 
 CERT_ID_PATTERN = re.compile(
-    r'\b([A-Z0-9]{6,}(?:[-_][A-Z0-9]+)*)\b'
+    r'\b[A-Za-z0-9]{6,}(?:[-_][A-Za-z0-9]+)*\b'
+)
+
+# ── Full-text targeted patterns (used before line-by-line pass) ───────────────
+# Matches: "awarded to <Name> for" style — captures the actual recipient name
+FULL_TEXT_NAME_PATTERN = re.compile(
+    r'(?:this\s+certificate\s+is\s+awarded\s+to|awarded\s+to|presented\s+to|conferred\s+upon|this\s+certifies\s+that)\s+([A-Za-z][A-Za-z\s\.\-]{1,60?})\s+(?:for|in|on|has|successfully)',
+    re.IGNORECASE
+)
+
+# Matches: "completing <Course> offered" or "completing <Course> through"
+FULL_TEXT_COURSE_PATTERN = re.compile(
+    r'(?:for\s+successfully\s+completing|successfully\s+completing|completed)\s+([A-Za-z0-9][A-Za-z0-9\s\-\:\'\&]{2,80?})\s+(?:offered|through|provided|authorized|at|by)',
+    re.IGNORECASE
+)
+
+# Matches: "<date> Cisco" or "Director <date>" style endings on Cisco certs
+FULL_TEXT_DATE_PATTERN = re.compile(
+    r'(?:Completion\s+Date|Issued?|Date)[:\s]+(' + DATE_PATTERN.pattern + r')',
+    re.IGNORECASE
 )
 
 
-def extract_fields(lines: list[dict]) -> dict:
+def extract_fields(lines: list[dict[str, Any]]) -> dict[str, Any]:
     """
     Rule-based field extraction from OCR lines.
-    Uses label proximity — looks for a value on the same or following line.
+    First attempts full-text regex on the entire concatenated raw text (handles
+    multi-line sentences like Cisco Networking Academy certificates), then falls
+    back to the label-proximity line-by-line pass for any still-missing fields.
     """
-    fields = {
+    fields: dict[str, Any] = {
         "name": None,
         "certificateId": None,
         "course": None,
@@ -175,65 +229,144 @@ def extract_fields(lines: list[dict]) -> dict:
         "institution": None,
     }
 
-    texts = [l["text"] for l in lines]
+    texts = [l["text"].strip() for l in lines if l.get("text", "").strip()]
+    # Full raw text — collapse line breaks into single spaces so multi-line
+    # sentences become one searchable string
+    full_raw = " ".join(texts)
 
+    # ── Pass 1: Full-text patterns (sentence-level, handles split lines) ──────
+
+    # Name: "awarded to <Name> for ..."
+    if not fields["name"]:
+        m = FULL_TEXT_NAME_PATTERN.search(full_raw)
+        if m:
+            name_candidate = m.group(1).strip()
+            # Trim any trailing noise words that might have been captured
+            name_candidate = re.split(r'\b(for|in|on|with|successfully)\b', name_candidate, flags=re.I)[0].strip()
+            if name_candidate and len(name_candidate) >= 2:
+                fields["name"] = name_candidate
+
+    # Course: "completing <Course> offered by ..."
+    if not fields["course"]:
+        m = FULL_TEXT_COURSE_PATTERN.search(full_raw)
+        if m:
+            course_candidate = m.group(1).strip().strip(' .-:')
+            if course_candidate and len(course_candidate) > 3:
+                fields["course"] = course_candidate
+
+    # Certificate ID: prefer UUID anywhere in the full text
+    if not fields["certificateId"]:
+        u_m = UUID_PATTERN.search(full_raw)
+        if u_m:
+            fields["certificateId"] = u_m.group(0)
+
+    # Issue Date: look for labelled date in full text
+    if not fields["issueDate"]:
+        m = FULL_TEXT_DATE_PATTERN.search(full_raw)
+        if m:
+            fields["issueDate"] = m.group(1).strip()
+
+    # Institution: keyword scan
+    if not fields["institution"]:
+        full_lower = full_raw.lower()
+        if "cisco networking academy" in full_lower:
+            fields["institution"] = "Cisco Networking Academy"
+        elif "networking academy" in full_lower:
+            fields["institution"] = "Networking Academy"
+        elif "coursera" in full_lower:
+            fields["institution"] = "Coursera"
+
+    # ── Pass 2: Line-by-line label-proximity (for any remaining None fields) ──
     for i, text in enumerate(texts):
         # ── Name ──────────────────────────────────────────────
-        if NAME_LABELS.search(text) and fields["name"] is None:
-            after_label = re.sub(NAME_LABELS, '', text, count=1).strip(':').strip()
-            if after_label and len(after_label.split()) >= 2:
-                fields["name"] = after_label
-            elif i + 1 < len(texts):
-                candidate = texts[i + 1].strip()
-                if candidate and re.match(r'^[A-Za-z\s\.\-]+$', candidate) and len(candidate) > 3:
-                    fields["name"] = candidate
+        if fields["name"] is None:
+            m = NAME_LABELS.search(text)
+            if m:
+                after = text[m.end():].strip(' :-\t')
+                after = re.split(r'\b(for|in|on|with|completion)\b', after, flags=re.I)[0].strip()
+                if after and len(after) >= 2 and re.match(r'^[A-Za-z\s\.\-]+$', after):
+                    fields["name"] = after
+                elif i + 1 < len(texts):
+                    cand = texts[i + 1].strip()
+                    cand = re.split(r'\b(for|in|on|with|completion)\b', cand, flags=re.I)[0].strip()
+                    if cand and len(cand) >= 2 and re.match(r'^[A-Za-z\s\.\-]+$', cand) and not re.match(r'^(for|in|of|to|successfully|completion)\b', cand, re.I):
+                        fields["name"] = cand
 
         # ── Certificate ID ────────────────────────────────────
-        if ID_LABELS.search(text) and fields["certificateId"] is None:
-            after_label = re.sub(ID_LABELS, '', text, flags=re.IGNORECASE).strip(':').strip()
-            if after_label:
-                id_match = CERT_ID_PATTERN.search(after_label)
-                if id_match:
-                    fields["certificateId"] = id_match.group(0)
-            elif i + 1 < len(texts):
-                id_match = CERT_ID_PATTERN.search(texts[i + 1])
-                if id_match:
-                    fields["certificateId"] = id_match.group(0)
+        if fields["certificateId"] is None:
+            m = ID_LABELS.search(text)
+            if m:
+                after = text[m.end():].strip(' :-\t')
+                id_m = UUID_PATTERN.search(after) or CERT_ID_PATTERN.search(after)
+                if id_m:
+                    fields["certificateId"] = id_m.group(0)
+                elif i + 1 < len(texts):
+                    id_m = UUID_PATTERN.search(texts[i + 1]) or CERT_ID_PATTERN.search(texts[i + 1])
+                    if id_m:
+                        fields["certificateId"] = id_m.group(0)
 
         # ── Course ────────────────────────────────────────────
-        if COURSE_LABELS.search(text) and fields["course"] is None:
-            after_label = re.sub(COURSE_LABELS, '', text, flags=re.IGNORECASE).strip(':').strip()
-            if after_label and len(after_label) > 5:
-                fields["course"] = after_label
-            elif i + 1 < len(texts):
-                candidate = texts[i + 1].strip()
-                if candidate and len(candidate) > 5:
-                    fields["course"] = candidate
+        if fields["course"] is None:
+            m = COURSE_LABELS.search(text)
+            if m:
+                after = text[m.end():].strip(' :-\t')
+                after = re.split(r'\b(offered\s+by|through|at|program)\b', after, flags=re.I)[0].strip(' .:-')
+                if after and len(after) > 3 and not re.match(r'^(the|a|an|course)\s*$', after, re.I):
+                    fields["course"] = after
+                elif i + 1 < len(texts):
+                    cand = texts[i + 1].strip()
+                    cand = re.split(r'\b(offered\s+by|through|at|program)\b', cand, flags=re.I)[0].strip(' .:-')
+                    if cand and len(cand) > 3 and not re.match(r'^(offered|through|at|by|program)\b', cand, re.I):
+                        fields["course"] = cand
 
         # ── Date ──────────────────────────────────────────────
-        if DATE_LABELS.search(text) and fields["issueDate"] is None:
-            date_match = DATE_PATTERN.search(text)
-            if date_match:
-                fields["issueDate"] = date_match.group(0)
-            elif i + 1 < len(texts):
-                date_match = DATE_PATTERN.search(texts[i + 1])
-                if date_match:
-                    fields["issueDate"] = date_match.group(0)
+        if fields["issueDate"] is None:
+            m = DATE_LABELS.search(text)
+            if m:
+                d_m = DATE_PATTERN.search(text)
+                if d_m:
+                    fields["issueDate"] = d_m.group(0)
+                elif i + 1 < len(texts):
+                    d_m = DATE_PATTERN.search(texts[i + 1])
+                    if d_m:
+                        fields["issueDate"] = d_m.group(0)
 
         # ── Institution ───────────────────────────────────────
-        if INSTITUTION_LABELS.search(text) and fields["institution"] is None:
-            after_label = re.sub(INSTITUTION_LABELS, '', text, flags=re.IGNORECASE).strip(':').strip()
-            if after_label and len(after_label) > 3:
-                fields["institution"] = after_label
-            elif i + 1 < len(texts):
-                fields["institution"] = texts[i + 1].strip()
+        if fields["institution"] is None:
+            m = INSTITUTION_LABELS.search(text)
+            if m:
+                after = text[m.end():].strip(' :-\t')
+                after = re.split(r'\b(through|at|program)\b', after, flags=re.I)[0].strip(' .:-')
+                if after and len(after) > 3:
+                    fields["institution"] = after
+                elif i + 1 < len(texts):
+                    cand = texts[i + 1].strip()
+                    cand = re.split(r'\b(through|at|program)\b', cand, flags=re.I)[0].strip(' .:-')
+                    if cand and len(cand) > 3:
+                        fields["institution"] = cand
 
-    # Final pass: find any date if not yet found
+    # ── Pass 3: Blind fallbacks for anything still missing ────────────────────
+    if not fields["certificateId"]:
+        for text in texts:
+            u_m = UUID_PATTERN.search(text)
+            if u_m:
+                fields["certificateId"] = u_m.group(0)
+                break
+
     if not fields["issueDate"]:
         for text in texts:
-            date_match = DATE_PATTERN.search(text)
-            if date_match:
-                fields["issueDate"] = date_match.group(0)
+            d_m = DATE_PATTERN.search(text)
+            if d_m:
+                fields["issueDate"] = d_m.group(0)
                 break
+
+    if not fields["institution"]:
+        full_lower = full_raw.lower()
+        if "cisco networking academy" in full_lower:
+            fields["institution"] = "Cisco Networking Academy"
+        elif "networking academy" in full_lower:
+            fields["institution"] = "Networking Academy"
+        elif "coursera" in full_lower:
+            fields["institution"] = "Coursera"
 
     return fields

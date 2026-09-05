@@ -299,25 +299,48 @@ def determine_verdict(
     """
     Apply verdict rules with overrides.
     Numeric score is secondary to rule-based overrides.
+
+    Verdict hierarchy:
+    - POSSIBLE_FORGERY: field mismatch detected against official record
+    - VERIFIED:         score >= 76, QR + official page confirmed
+    - NEEDS_REVIEW:     score >= 51, official page retrieved but not all fields match
+    - SUSPICIOUS:       score >= 21, forensics/metadata anomalies found (no QR path)
+    - UNABLE_TO_VERIFY: score < 21 and no QR detected, nothing to go on
     """
-    # Rule override: Forced POSSIBLE_FORGERY
+    # Rule override: Forced POSSIBLE_FORGERY (only when we have an official record to compare against)
     if force_possible_forgery and official_retrieved and trusted_domain:
         return "POSSIBLE_FORGERY"
 
-    # Rule override: Cannot be VERIFIED without official data
-    if force_unable_to_verify or not official_retrieved:
-        if score < VERDICT_THRESHOLDS["SUSPICIOUS"]:
+    # If official page was retrieved we can give a full verdict
+    if official_retrieved:
+        if force_unable_to_verify:
             return "UNABLE_TO_VERIFY"
-        return "SUSPICIOUS"
+        if score >= VERDICT_THRESHOLDS["VERIFIED"]:
+            return "VERIFIED"
+        elif score >= VERDICT_THRESHOLDS["NEEDS_REVIEW"]:
+            return "NEEDS_REVIEW"
+        else:
+            return "SUSPICIOUS"
 
-    # No QR at all → can't verify online
-    if not qr_detected:
+    # No official page retrieved (no QR, or trusted domain but page unreachable)
+    # Fall back to forensics/metadata-only scoring
+    if force_unable_to_verify:
+        # Trusted domain found but page was unreachable — still use score for forensics hint
+        if score >= VERDICT_THRESHOLDS["NEEDS_REVIEW"]:
+            return "SUSPICIOUS"
         return "UNABLE_TO_VERIFY"
 
-    # Numeric thresholds
-    if score >= VERDICT_THRESHOLDS["VERIFIED"]:
-        return "VERIFIED"
-    elif score >= VERDICT_THRESHOLDS["NEEDS_REVIEW"]:
+    # No QR at all — verdict is purely forensics + metadata based
+    if not qr_detected:
+        if score >= VERDICT_THRESHOLDS["NEEDS_REVIEW"]:
+            return "NEEDS_REVIEW"
+        elif score >= VERDICT_THRESHOLDS["SUSPICIOUS"]:
+            return "SUSPICIOUS"
+        else:
+            return "UNABLE_TO_VERIFY"
+
+    # QR detected but domain untrusted / page not fetched
+    if score >= VERDICT_THRESHOLDS["NEEDS_REVIEW"]:
         return "SUSPICIOUS"
     elif score >= VERDICT_THRESHOLDS["SUSPICIOUS"]:
         return "SUSPICIOUS"

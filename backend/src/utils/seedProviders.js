@@ -26,13 +26,13 @@ const providers = [
   {
     name: 'cisco_netacad',
     displayName: 'Cisco Networking Academy',
-    trustedDomains: [],  // Admin must configure actual verified domain
-    allowedUrlPatterns: [],
+    trustedDomains: ['netacad.com', 'www.netacad.com'],
+    allowedUrlPatterns: ['https://www.netacad.com/recognitions/verify/*'],
     verificationMethod: 'http',
-    providerClass: 'generic',
-    description: 'Cisco Networking Academy certificate verification. Configure trusted domains before use.',
+    providerClass: 'cisco_netacad',
+    description: 'Cisco Networking Academy certificate verification.',
     fieldSelectors: {},
-    active: false,  // Disabled until admin configures trusted domains
+    active: true,
   },
   {
     name: 'google_certificates',

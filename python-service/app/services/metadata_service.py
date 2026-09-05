@@ -15,7 +15,7 @@ EDITING_SOFTWARE_KEYWORDS = [
 SUSPICIOUS_PRODUCERS = ["photoshop", "gimp", "paint"]
 
 
-def extract_pdf_metadata(file_path: str) -> dict:
+def extract_pdf_metadata(file_source) -> dict:
     """Extract metadata from a PDF file using PyMuPDF."""
     result = {
         "creator": None,
@@ -34,7 +34,14 @@ def extract_pdf_metadata(file_path: str) -> dict:
     }
     try:
         import fitz  # PyMuPDF
-        doc = fitz.open(file_path)
+        import os
+        if isinstance(file_source, (bytes, bytearray)):
+            doc = fitz.open(stream=file_source, filetype="pdf")
+        elif isinstance(file_source, str) and os.path.exists(file_source):
+            with open(file_source, "rb") as f:
+                doc = fitz.open(stream=f.read(), filetype="pdf")
+        else:
+            doc = fitz.open(file_source)
 
         meta = doc.metadata or {}
         result["raw"] = {k: v for k, v in meta.items() if v}

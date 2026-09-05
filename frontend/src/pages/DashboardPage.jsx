@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Upload, FileText, CheckCircle2, AlertTriangle, XCircle, HelpCircle, Clock, ArrowRight } from 'lucide-react'
+import { Upload, FileText, CheckCircle2, AlertTriangle, XCircle, HelpCircle, Info, Clock, ArrowRight } from 'lucide-react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { documentsAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import VerdictBadge from '../components/VerdictBadge'
 
-const PIE_COLORS = { VERIFIED: '#22c55e', SUSPICIOUS: '#f59e0b', POSSIBLE_FORGERY: '#ef4444', UNABLE_TO_VERIFY: '#9ca3af' }
+const PIE_COLORS = { VERIFIED: '#22c55e', NEEDS_REVIEW: '#3b82f6', SUSPICIOUS: '#f59e0b', POSSIBLE_FORGERY: '#ef4444', UNABLE_TO_VERIFY: '#9ca3af' }
 
 export default function DashboardPage() {
   const { user } = useAuth()
@@ -23,6 +23,7 @@ export default function DashboardPage() {
 
   const pieData = [
     { name: 'Verified', value: stats.VERIFIED || 0, key: 'VERIFIED' },
+    { name: 'Needs Review', value: stats.NEEDS_REVIEW || 0, key: 'NEEDS_REVIEW' },
     { name: 'Suspicious', value: stats.SUSPICIOUS || 0, key: 'SUSPICIOUS' },
     { name: 'Possible Forgery', value: stats.POSSIBLE_FORGERY || 0, key: 'POSSIBLE_FORGERY' },
     { name: 'Unable to Verify', value: stats.UNABLE_TO_VERIFY || 0, key: 'UNABLE_TO_VERIFY' },
@@ -43,9 +44,10 @@ export default function DashboardPage() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-4 mb-8">
         <StatCard label="Total Analyzed" value={stats.total || 0} icon={<FileText size={20} className="text-brand-600" />} />
         <StatCard label="Verified" value={stats.VERIFIED || 0} icon={<CheckCircle2 size={20} className="text-verified-600" />} color="verified" />
+        <StatCard label="Needs Review" value={stats.NEEDS_REVIEW || 0} icon={<Info size={20} className="text-blue-500" />} />
         <StatCard label="Suspicious" value={stats.SUSPICIOUS || 0} icon={<AlertTriangle size={20} className="text-suspicious-600" />} color="suspicious" />
         <StatCard label="Possible Forgery" value={stats.POSSIBLE_FORGERY || 0} icon={<XCircle size={20} className="text-forgery-600" />} color="forgery" />
         <StatCard label="Unable to Verify" value={stats.UNABLE_TO_VERIFY || 0} icon={<HelpCircle size={20} className="text-gray-500" />} />

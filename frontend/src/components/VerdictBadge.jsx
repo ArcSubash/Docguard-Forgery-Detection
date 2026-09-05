@@ -1,4 +1,4 @@
-import { CheckCircle2, XCircle, AlertTriangle, HelpCircle } from 'lucide-react'
+import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, Info } from 'lucide-react'
 
 const VERDICTS = {
   VERIFIED: {
@@ -7,6 +7,13 @@ const VERDICTS = {
     icon: <CheckCircle2 size={14} />,
     bg: 'bg-verified-50 border-verified-500/30',
     text: 'text-verified-700',
+  },
+  NEEDS_REVIEW: {
+    label: 'Needs Review',
+    className: 'badge-needs-review',
+    icon: <Info size={14} />,
+    bg: 'bg-blue-50 border-blue-300',
+    text: 'text-blue-700',
   },
   SUSPICIOUS: {
     label: 'Suspicious',
@@ -49,6 +56,7 @@ export function VerdictHero({ verdict, riskScore }) {
 
   const colors = {
     VERIFIED: 'border-verified-500 bg-verified-50',
+    NEEDS_REVIEW: 'border-blue-400 bg-blue-50',
     SUSPICIOUS: 'border-suspicious-500 bg-suspicious-50',
     POSSIBLE_FORGERY: 'border-forgery-500 bg-forgery-50',
     UNABLE_TO_VERIFY: 'border-gray-300 bg-gray-50',
@@ -56,6 +64,7 @@ export function VerdictHero({ verdict, riskScore }) {
 
   const scoreColors = {
     VERIFIED: 'text-verified-700',
+    NEEDS_REVIEW: 'text-blue-700',
     SUSPICIOUS: 'text-suspicious-700',
     POSSIBLE_FORGERY: 'text-forgery-700',
     UNABLE_TO_VERIFY: 'text-gray-600',
@@ -69,7 +78,7 @@ export function VerdictHero({ verdict, riskScore }) {
             Verification Result
           </p>
           <div className={`flex items-center gap-3 ${config.text}`}>
-            <span className="text-2xl">{verdict === 'VERIFIED' ? '🟢' : verdict === 'SUSPICIOUS' ? '🟡' : verdict === 'POSSIBLE_FORGERY' ? '🔴' : '⚪'}</span>
+            <span className="text-2xl">{verdict === 'VERIFIED' ? '🟢' : verdict === 'NEEDS_REVIEW' ? '🔵' : verdict === 'SUSPICIOUS' ? '🟡' : verdict === 'POSSIBLE_FORGERY' ? '🔴' : '⚪'}</span>
             <h2 className="text-2xl font-bold">{config.label.toUpperCase()}</h2>
           </div>
         </div>

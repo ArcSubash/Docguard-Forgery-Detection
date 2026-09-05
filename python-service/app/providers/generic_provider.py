@@ -4,6 +4,7 @@ Uses OpenGraph, JSON-LD, and text pattern matching.
 """
 import re
 import logging
+from typing import Any
 from bs4 import BeautifulSoup
 from .base_provider import VerificationProvider
 
@@ -17,9 +18,9 @@ class GenericProvider(VerificationProvider):
     def is_supported(self, url: str) -> bool:
         return True  # Fallback — always supported
 
-    def extract_verification_data(self, page_content: str, url: str) -> dict:
+    def extract_verification_data(self, page_content: str, url: str) -> dict[str, Any]:
         """Generic extraction using common patterns."""
-        data = {}
+        data: dict[str, Any] = {}
         try:
             soup = BeautifulSoup(page_content, "lxml")
             page_text = soup.get_text(separator=" ", strip=True)

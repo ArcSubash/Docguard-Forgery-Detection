@@ -78,7 +78,7 @@ const getDocuments = async (req, res, next) => {
       { $group: { _id: '$verdict', count: { $sum: 1 } } },
     ]);
 
-    const statsMap = { total: 0, VERIFIED: 0, SUSPICIOUS: 0, POSSIBLE_FORGERY: 0, UNABLE_TO_VERIFY: 0 };
+    const statsMap = { total: 0, VERIFIED: 0, NEEDS_REVIEW: 0, SUSPICIOUS: 0, POSSIBLE_FORGERY: 0, UNABLE_TO_VERIFY: 0 };
     stats.forEach(s => {
       if (s._id && statsMap.hasOwnProperty(s._id)) statsMap[s._id] = s.count;
       statsMap.total += s.count;

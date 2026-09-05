@@ -53,7 +53,7 @@ const documentSchema = new mongoose.Schema({
   },
   verdict: {
     type: String,
-    enum: ['VERIFIED', 'SUSPICIOUS', 'POSSIBLE_FORGERY', 'UNABLE_TO_VERIFY', null],
+    enum: ['VERIFIED', 'NEEDS_REVIEW', 'SUSPICIOUS', 'POSSIBLE_FORGERY', 'UNABLE_TO_VERIFY', null],
     default: null,
   },
   analysisId: {

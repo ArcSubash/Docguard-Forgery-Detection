@@ -4,6 +4,7 @@ Parses Coursera accomplishment/verify pages.
 """
 import re
 import logging
+from typing import Any
 from bs4 import BeautifulSoup
 from .base_provider import VerificationProvider
 
@@ -20,12 +21,12 @@ class CourseraProvider(VerificationProvider):
     def is_supported(self, url: str) -> bool:
         return bool(COURSERA_URL_PATTERN.search(url))
 
-    def extract_verification_data(self, page_content: str, url: str) -> dict:
+    def extract_verification_data(self, page_content: str, url: str) -> dict[str, Any]:
         """
         Parse Coursera certificate verification page.
         Coursera renders some content server-side that can be extracted from HTML.
         """
-        data = {}
+        data: dict[str, Any] = {}
         try:
             soup = BeautifulSoup(page_content, "lxml")
 

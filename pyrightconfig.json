@@ -1,0 +1,8 @@
+{
+  "venvPath": "docguard/python-service",
+  "venv": "venv",
+  "extraPaths": [
+    "docguard/python-service",
+    "docguard/python-service/venv/Lib/site-packages"
+  ]
+}

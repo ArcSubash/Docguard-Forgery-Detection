@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-from app.routes import analyze, qr, ocr, forensics, url_verify
-
 load_dotenv()
+
+from app.routes import analyze, qr, ocr, forensics, url_verify
 
 logging.basicConfig(
     level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),

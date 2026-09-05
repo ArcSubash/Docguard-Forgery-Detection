@@ -2,7 +2,7 @@
 Base verification provider abstraction.
 """
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Any, Optional
 
 
 class VerificationProvider(ABC):
@@ -17,14 +17,14 @@ class VerificationProvider(ABC):
         pass
 
     @abstractmethod
-    def extract_verification_data(self, page_content: str, url: str) -> dict:
+    def extract_verification_data(self, page_content: str, url: str) -> dict[str, Any]:
         """
         Extract certificate data from the official verification page.
         Returns standardized fields dict.
         """
         pass
 
-    def get_request_headers(self) -> dict:
+    def get_request_headers(self) -> dict[str, str]:
         return {
             "User-Agent": "DocGuard-Verifier/1.0 (Certificate Authenticity Checker)",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

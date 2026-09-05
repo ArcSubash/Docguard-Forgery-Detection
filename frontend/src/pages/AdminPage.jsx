@@ -14,16 +14,8 @@ export default function AdminPage() {
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState('')
 
-  if (user?.role !== 'admin') {
-    return (
-      <div className="max-w-4xl mx-auto px-6 py-16 text-center">
-        <XCircle size={40} className="text-red-400 mx-auto mb-4" />
-        <p className="text-gray-700 font-medium">Admin access required.</p>
-      </div>
-    )
-  }
-
   useEffect(() => {
+    if (user?.role !== 'admin') return
     Promise.all([
       adminAPI.getStats(),
       providersAPI.list(),
@@ -33,7 +25,16 @@ export default function AdminPage() {
       setProviders(p.providers || [])
       setUsers(u.users || [])
     }).finally(() => setLoading(false))
-  }, [])
+  }, [user?.role])
+
+  if (user?.role !== 'admin') {
+    return (
+      <div className="max-w-4xl mx-auto px-6 py-16 text-center">
+        <XCircle size={40} className="text-red-400 mx-auto mb-4" />
+        <p className="text-gray-700 font-medium">Admin access required.</p>
+      </div>
+    )
+  }
 
   const handleAddProvider = async (e) => {
     e.preventDefault()

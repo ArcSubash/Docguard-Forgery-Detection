@@ -16,7 +16,7 @@ const getStats = async (req, res, next) => {
       AuditLog.find().sort({ timestamp: -1 }).limit(20).populate('userId', 'name email'),
     ]);
 
-    const stats = { VERIFIED: 0, SUSPICIOUS: 0, POSSIBLE_FORGERY: 0, UNABLE_TO_VERIFY: 0 };
+    const stats = { VERIFIED: 0, NEEDS_REVIEW: 0, SUSPICIOUS: 0, POSSIBLE_FORGERY: 0, UNABLE_TO_VERIFY: 0 };
     verdictStats.forEach(s => { if (s._id && stats.hasOwnProperty(s._id)) stats[s._id] = s.count; });
 
     res.json({ totalUsers, totalDocs, verdictStats: stats, recentLogs });

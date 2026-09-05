@@ -24,8 +24,9 @@ export default function ComparisonTable({ comparison = {} }) {
             const data = comparison[key] || {}
             const { match, uploaded, official } = data
             const hasData = uploaded || official
+            const hasBothSides = uploaded && official
             const isMatch = match === true
-            const isMismatch = match === false && hasData
+            const isMismatch = match === false && hasBothSides
 
             return (
               <tr key={key} className={isMismatch ? 'bg-forgery-50' : ''}>
@@ -37,8 +38,8 @@ export default function ComparisonTable({ comparison = {} }) {
                   {official || <span className="text-gray-300">Not available</span>}
                 </td>
                 <td className="py-3 px-3 text-center">
-                  {!hasData ? (
-                    <Minus size={16} className="mx-auto text-gray-300" />
+                  {!hasData || !hasBothSides ? (
+                    <Minus size={16} className="mx-auto text-gray-300" title={!hasData ? 'No data' : 'Official record unavailable'} />
                   ) : isMatch ? (
                     <div className="flex items-center justify-center gap-1 text-verified-600">
                       <CheckCircle2 size={16} />

@@ -110,7 +110,7 @@ const analysisSchema = new mongoose.Schema({
   riskScore: { type: Number, default: null, min: 0, max: 100 },
   verdict: {
     type: String,
-    enum: ['VERIFIED', 'SUSPICIOUS', 'POSSIBLE_FORGERY', 'UNABLE_TO_VERIFY', null],
+    enum: ['VERIFIED', 'NEEDS_REVIEW', 'SUSPICIOUS', 'POSSIBLE_FORGERY', 'UNABLE_TO_VERIFY', null],
     default: null,
   },
 

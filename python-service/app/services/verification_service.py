@@ -4,7 +4,7 @@ Fetches official certificate verification pages safely.
 """
 import logging
 import httpx
-from typing import Optional
+from typing import Any, Optional
 from .url_security import validate_url_security
 
 logger = logging.getLogger(__name__)
@@ -13,12 +13,12 @@ REQUEST_TIMEOUT = 15
 MAX_RESPONSE_SIZE = 5 * 1024 * 1024  # 5MB
 
 
-def retrieve_verification_page(url: str, headers: dict = None) -> dict:
+def retrieve_verification_page(url: str, headers: Optional[dict[str, str]] = None) -> dict[str, Any]:
     """
     Safely retrieve the official verification page.
     Only fetches pages that have already passed URL security validation.
     """
-    result = {
+    result: dict[str, Any] = {
         "success": False,
         "content": None,
         "statusCode": None,
@@ -80,35 +80,45 @@ def retrieve_verification_page(url: str, headers: dict = None) -> dict:
     return result
 
 
-def get_provider_for_url(url: str, providers_config: list[dict]):
+def get_provider_for_url(url: str, providers_config: list[dict[str, Any]]):
     """
     Return the appropriate provider instance for a given URL.
     Falls back to GenericProvider if no specific provider matches.
     """
     from app.providers.coursera_provider import CourseraProvider
     from app.providers.generic_provider import GenericProvider
+    from app.providers.netacad_provider import NetacadProvider
 
     provider_classes = {
         "coursera": CourseraProvider,
-        "generic": GenericProvider,
+        "cisco_netacad": NetacadProvider,
+        "netacad": NetacadProvider,
     }
 
-    # Check each configured provider
+    # 1. Check explicit provider configs with specialized classes
     for config in providers_config:
-        provider_class_name = config.get("providerClass", "generic")
-        provider_cls = provider_classes.get(provider_class_name, GenericProvider)
-        provider_instance = provider_cls()
-        if provider_instance.is_supported(url):
-            return provider_instance
+        provider_class_name = config.get("providerClass", "").lower()
+        provider_name = config.get("name", "").lower()
+        provider_cls = provider_classes.get(provider_class_name) or provider_classes.get(provider_name)
+        if provider_cls:
+            provider_instance = provider_cls()
+            if provider_instance.is_supported(url):
+                return provider_instance
+
+    # 2. Check dedicated built-in providers directly if URL matches their known patterns
+    for provider_cls in [NetacadProvider, CourseraProvider]:
+        instance = provider_cls()
+        if instance.is_supported(url):
+            return instance
 
     return GenericProvider()
 
 
-def fetch_and_extract(url: str, providers_config: list[dict]) -> dict:
+def fetch_and_extract(url: str, providers_config: list[dict[str, Any]]) -> dict[str, Any]:
     """
     Main entry point: retrieve verification page and extract data.
     """
-    result = {
+    result: dict[str, Any] = {
         "retrieved": False,
         "name": None,
         "certificateId": None,
@@ -130,7 +140,7 @@ def fetch_and_extract(url: str, providers_config: list[dict]) -> dict:
     provider = get_provider_for_url(url, providers_config)
     logger.info(f"Using provider: {provider.name} for URL: {url}")
 
-    extracted = provider.extract_verification_data(page["content"], url)
+    extracted = provider.extract_verification_data(str(page["content"] or ""), url)
     normalized = provider.normalize_retrieved_data(extracted)
     result.update(normalized)
 

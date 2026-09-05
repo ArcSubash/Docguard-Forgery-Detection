@@ -140,6 +140,10 @@ async function runAnalysis(document, analysis) {
     });
 
   } catch (error) {
+    console.error(`[Analysis] Background analysis failed. Request failed with:`, error.message);
+    if (error.response) {
+      console.error(`[Analysis] Response Data:`, JSON.stringify(error.response.data, null, 2));
+    }
     const duration = Date.now() - startTime;
     const errMsg = error.response?.data?.detail || error.message;
 
