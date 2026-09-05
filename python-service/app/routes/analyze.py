@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app.services.qr_service import detect_qr_from_image
 from app.services.url_security import follow_redirects_safely, check_trusted_domain
-from app.services.ocr_service import extract_text_from_image
+from app.services.ocr_service import extract_text_from_image, extract_text_from_pdf
 from app.services.forensics_service import analyze_image_forensics
 from app.services.metadata_service import extract_metadata
 from app.services.comparison_service import run_comparison
@@ -332,8 +332,24 @@ async def analyze_document(
 
         result["officialData"] = official_data
 
-        # ── 6. OCR ────────────────────────────────────────────────────────────
+        # ── 6. OCR & Text Extraction ──────────────────────────────────────────
         ocr_result = extract_text_from_image(primary_image)
+        if file_type == "pdf" and content:
+            try:
+                pdf_text_result = extract_text_from_pdf(content)
+                if pdf_text_result.get("success"):
+                    img_fields = ocr_result.get("fields", {}) or {}
+                    pdf_fields = pdf_text_result.get("fields", {}) or {}
+                    for f_key in ["name", "certificateId", "course", "issueDate", "institution"]:
+                        if not img_fields.get(f_key) and pdf_fields.get(f_key):
+                            img_fields[f_key] = pdf_fields[f_key]
+                    ocr_result["fields"] = img_fields
+                    if not ocr_result.get("rawText"):
+                        ocr_result["rawText"] = pdf_text_result.get("rawText")
+                    ocr_result["success"] = True
+            except Exception as pdf_ocr_err:
+                logger.warning(f"Supplementing OCR with PDF text failed: {pdf_ocr_err}")
+
         result["ocrResults"] = ocr_result
         result["stages"]["ocrCompleted"] = ocr_result.get("success", False)
 

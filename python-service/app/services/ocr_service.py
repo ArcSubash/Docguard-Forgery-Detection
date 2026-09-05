@@ -52,9 +52,114 @@ def get_tesseract():
     return pytesseract
 
 
+def _ocr_image_with_config(pytesseract, pil_image, config_str: str) -> list[dict[str, Any]]:
+    """Run Tesseract image_to_data and return properly sorted lines."""
+    data = pytesseract.image_to_data(
+        pil_image,
+        output_type=pytesseract.Output.DICT,
+        config=config_str
+    )
+
+    lines_map = {}
+    for i, text in enumerate(data.get('text', [])):
+        text = text.strip()
+        if not text:
+            continue
+        conf = int(data['conf'][i]) if 'conf' in data and data['conf'][i] != '-1' else 50
+        if conf < 10:  # Skip very low confidence noise
+            continue
+        block_num = data['block_num'][i] if 'block_num' in data else 0
+        par_num = data['par_num'][i] if 'par_num' in data else 0
+        line_num = data['line_num'][i] if 'line_num' in data else 0
+        top = data['top'][i] if 'top' in data else 0
+        left = data['left'][i] if 'left' in data else 0
+
+        key = (block_num, par_num, line_num)
+        if key not in lines_map:
+            lines_map[key] = {"texts": [], "confs": [], "top": top, "left": left}
+        lines_map[key]["texts"].append(text)
+        lines_map[key]["confs"].append(conf)
+
+    # Sort lines by vertical position (top) then horizontal position (left)
+    sorted_keys = sorted(lines_map.keys(), key=lambda k: (lines_map[k]["top"], lines_map[k]["left"]))
+
+    lines = []
+    for k in sorted_keys:
+        line_data = lines_map[k]
+        line_text = " ".join(line_data["texts"]).strip()
+        if line_text:
+            avg_conf = sum(line_data["confs"]) / len(line_data["confs"])
+            lines.append({
+                "text": line_text,
+                "confidence": round(avg_conf / 100.0, 3),
+            })
+    return lines
+
+
+def extract_text_from_pdf(pdf_source) -> dict[str, Any]:
+    """
+    Extract text directly from PDF digital text layer using PyMuPDF.
+    Returns structured lines and fields.
+    """
+    result: dict[str, Any] = {
+        "success": False,
+        "rawText": None,
+        "lines": [],
+        "fields": {
+            "name": None,
+            "certificateId": None,
+            "course": None,
+            "issueDate": None,
+            "institution": None,
+        },
+        "confidence": 1.0,
+        "error": None,
+    }
+
+    try:
+        import fitz
+        if isinstance(pdf_source, (bytes, bytearray)):
+            doc = fitz.open(stream=pdf_source, filetype="pdf")
+        elif isinstance(pdf_source, str) and os.path.exists(pdf_source):
+            with open(pdf_source, "rb") as f:
+                doc = fitz.open(stream=f.read(), filetype="pdf")
+        else:
+            doc = fitz.open(pdf_source)
+
+        lines = []
+        for page in doc:
+            blocks = page.get_text("blocks")
+            # Sort blocks by top, left
+            blocks = sorted(blocks, key=lambda b: (b[1], b[0]))
+            for b in blocks:
+                block_text = b[4].strip()
+                if block_text:
+                    for l in block_text.splitlines():
+                        clean_l = l.strip()
+                        if clean_l:
+                            lines.append({"text": clean_l, "confidence": 1.0})
+
+        if lines:
+            raw_text = " ".join(l["text"] for l in lines)
+            result["success"] = True
+            result["rawText"] = raw_text
+            result["lines"] = lines
+            result["confidence"] = 1.0
+            result["fields"] = extract_fields(lines)
+        else:
+            result["error"] = "No digital text layer found in PDF"
+
+    except Exception as e:
+        logger.warning(f"PDF text layer extraction error: {e}")
+        result["error"] = str(e)
+
+    return result
+
+
 def extract_text_from_image(image: np.ndarray) -> dict[str, Any]:
     """
     Run OCR on an image and return raw text plus structured fields.
+    Uses PSM 3 (automatic page segmentation) with multi-mode fallback.
     """
     result: dict[str, Any] = {
         "success": False,
@@ -78,7 +183,6 @@ def extract_text_from_image(image: np.ndarray) -> dict[str, Any]:
         # Convert numpy array to PIL Image if needed
         if isinstance(image, np.ndarray):
             import cv2
-            # Convert BGR to RGB for PIL
             if len(image.shape) == 3:
                 rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
             else:
@@ -87,46 +191,34 @@ def extract_text_from_image(image: np.ndarray) -> dict[str, Any]:
         else:
             pil_image = image
 
-        # Get detailed OCR output
-        data = pytesseract.image_to_data(
-            pil_image,
-            output_type=pytesseract.Output.DICT,
-            config='--psm 6'  # Assume uniform block of text
-        )
+        # 1. Primary pass: PSM 3 (Fully automatic page segmentation)
+        lines = _ocr_image_with_config(pytesseract, pil_image, '--psm 3')
+        fields = extract_fields(lines) if lines else {}
 
-        lines_map = {}
-        for i, text in enumerate(data['text']):
-            text = text.strip()
-            if not text:
-                continue
-            conf = int(data['conf'][i])
-            if conf < 10:  # Skip very low confidence results
-                continue
-            line_num = data['line_num'][i]
-            if line_num not in lines_map:
-                lines_map[line_num] = {"texts": [], "confs": []}
-            lines_map[line_num]["texts"].append(text)
-            lines_map[line_num]["confs"].append(conf)
-
-        lines = []
-        for line_num in sorted(lines_map.keys()):
-            line_data = lines_map[line_num]
-            line_text = " ".join(line_data["texts"])
-            avg_conf = sum(line_data["confs"]) / len(line_data["confs"])
-            lines.append({
-                "text": line_text,
-                "confidence": round(avg_conf / 100.0, 3),
-            })
+        # 2. If essential name/certId missing, try PSM 4 (single column, variable sizes) or PSM 11
+        if not lines or not fields.get("name"):
+            for fallback_psm in ['--psm 4', '--psm 11', '--psm 6']:
+                fb_lines = _ocr_image_with_config(pytesseract, pil_image, fallback_psm)
+                if fb_lines:
+                    fb_fields = extract_fields(fb_lines)
+                    if fb_fields.get("name") and not fields.get("name"):
+                        lines = fb_lines
+                        fields = fb_fields
+                        break
+                    elif not lines:
+                        lines = fb_lines
+                        fields = fb_fields
 
         if not lines:
             # Fallback: simple string extraction
-            raw_out = pytesseract.image_to_string(pil_image, config='--psm 6')
+            raw_out = pytesseract.image_to_string(pil_image, config='--psm 3')
             raw_str = str(raw_out) if raw_out is not None else ""
             if raw_str.strip():
-                for line in raw_str.strip().split('\n'):
-                    line = line.strip()
-                    if line:
-                        lines.append({"text": line, "confidence": 0.5})
+                for line in raw_str.strip().splitlines():
+                    clean_l = line.strip()
+                    if clean_l:
+                        lines.append({"text": clean_l, "confidence": 0.5})
+                fields = extract_fields(lines)
 
         if not lines:
             result["error"] = "No text found in image"
@@ -139,7 +231,7 @@ def extract_text_from_image(image: np.ndarray) -> dict[str, Any]:
         result["rawText"] = raw_text
         result["lines"] = lines
         result["confidence"] = round(avg_confidence, 3)
-        result["fields"] = extract_fields(lines)
+        result["fields"] = fields
 
     except Exception as e:
         logger.error(f"OCR error: {e}")

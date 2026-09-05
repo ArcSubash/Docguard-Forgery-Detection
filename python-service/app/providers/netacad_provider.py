@@ -23,80 +23,90 @@ def _fetch_with_playwright(url: str) -> "str | None":
     """
     Use Playwright (headless Chromium) to render the JS SPA and return
     the fully-rendered HTML. Returns None if Playwright is unavailable or fails.
+    Executes in a worker thread so it safely runs even when called from an active
+    asyncio event loop (such as FastAPI async routes).
     """
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        logger.warning("Playwright not installed — falling back to static fetch")
-        return None
+    import concurrent.futures
+
+    def _sync_worker(target_url: str) -> "str | None":
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            logger.warning("Playwright not installed — falling back to static fetch")
+            return None
+
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(headless=True)
+                ctx = browser.new_context(
+                    user_agent=(
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/126.0.0.0 Safari/537.36"
+                    ),
+                    viewport={"width": 1280, "height": 900},
+                )
+                page = ctx.new_page()
+                try:
+                    # Use domcontentloaded + wait; networkidle can hang on SPAs
+                    page.goto(target_url, wait_until="domcontentloaded", timeout=30_000)
+
+                    # ── Dismiss cookie / consent banners ──────────────────────────
+                    COOKIE_SELECTORS = [
+                        "#onetrust-accept-btn-handler",
+                        "button#onetrust-accept-btn-handler",
+                        "[aria-label='Accept All']",
+                        "[aria-label='Accept Cookies']",
+                        "button:has-text('Accept All')",
+                        "button:has-text('Accept Cookies')",
+                        "button:has-text('I Accept')",
+                        "button:has-text('Accept all')",
+                        "button:has-text('Allow all')",
+                        "button:has-text('OK')",
+                        "[class*='accept'][class*='cookie']",
+                        "[class*='consent'] button[class*='accept']",
+                        "[id*='cookie-accept']",
+                        "[id*='consent-accept']",
+                    ]
+                    for sel in COOKIE_SELECTORS:
+                        try:
+                            page.click(sel, timeout=2_500)
+                            logger.info(f"Playwright: dismissed cookie consent via {sel!r}")
+                            page.wait_for_timeout(600)
+                            break
+                        except Exception:
+                            continue
+
+                    # Wait for the sidebar data to render — try multiple selectors
+                    for selector in [
+                        "text=/Issued For/i",
+                        "text=/Issued Date/i",
+                        "text=/VERIFIED/i",
+                        "text=/Issued By/i",
+                    ]:
+                        try:
+                            page.wait_for_selector(selector, timeout=20_000)
+                            logger.info(f"Playwright: sidebar rendered (matched {selector!r})")
+                            break
+                        except Exception:
+                            continue
+                    # Brief extra wait for React to finish rendering values
+                    page.wait_for_timeout(2_000)
+                except Exception as wait_err:
+                    logger.warning(f"Playwright wait incomplete: {wait_err} — capturing partial render")
+                html = page.content()
+                browser.close()
+                return html
+        except Exception as e:
+            logger.warning(f"Playwright render failed: {e}")
+            return None
 
     try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
-            ctx = browser.new_context(
-                user_agent=(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/126.0.0.0 Safari/537.36"
-                ),
-                viewport={"width": 1280, "height": 900},
-            )
-            page = ctx.new_page()
-            try:
-                # Use domcontentloaded + wait; networkidle can hang on SPAs
-                page.goto(url, wait_until="domcontentloaded", timeout=30_000)
-
-                # ── Dismiss cookie / consent banners ──────────────────────────
-                # Try common selectors for OneTrust and generic consent overlays.
-                # Each attempt uses a short timeout so we don't stall if absent.
-                COOKIE_SELECTORS = [
-                    "#onetrust-accept-btn-handler",
-                    "button#onetrust-accept-btn-handler",
-                    "[aria-label='Accept All']",
-                    "[aria-label='Accept Cookies']",
-                    "button:has-text('Accept All')",
-                    "button:has-text('Accept Cookies')",
-                    "button:has-text('I Accept')",
-                    "button:has-text('Accept all')",
-                    "button:has-text('Allow all')",
-                    "button:has-text('OK')",
-                    "[class*='accept'][class*='cookie']",
-                    "[class*='consent'] button[class*='accept']",
-                    "[id*='cookie-accept']",
-                    "[id*='consent-accept']",
-                ]
-                for sel in COOKIE_SELECTORS:
-                    try:
-                        page.click(sel, timeout=2_500)
-                        logger.info(f"Playwright: dismissed cookie consent via {sel!r}")
-                        page.wait_for_timeout(600)  # Brief settle after dismiss
-                        break
-                    except Exception:
-                        continue
-
-                # Wait for the sidebar data to render — try multiple selectors
-                # The sidebar uses "Issued For", "Issued Date", "Issued By" labels
-                for selector in [
-                    "text=/Issued For/i",
-                    "text=/Issued Date/i",
-                    "text=/VERIFIED/i",
-                    "text=/Issued By/i",
-                ]:
-                    try:
-                        page.wait_for_selector(selector, timeout=20_000)
-                        logger.info(f"Playwright: sidebar rendered (matched {selector!r})")
-                        break
-                    except Exception:
-                        continue
-                # Brief extra wait for React to finish rendering values
-                page.wait_for_timeout(2_000)
-            except Exception as wait_err:
-                logger.warning(f"Playwright wait incomplete: {wait_err} — capturing partial render")
-            html = page.content()
-            browser.close()
-            return html
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_sync_worker, url)
+            return future.result(timeout=45)
     except Exception as e:
-        logger.warning(f"Playwright render failed: {e}")
+        logger.warning(f"Playwright execution failed: {e}")
         return None
 
 
